@@ -14,7 +14,8 @@ export default function App() {
   const [locationText, setLocationText] = useState('');
   const [description, setDescription] = useState('');
   const [loadingLocation, setLoadingLocation] = useState(false);
-
+  const [otp, setOtp] = useState('');
+  const [showOtpField, setShowOtpField] = useState(false);
   const [myReports, setMyReports] = useState([]);
   const [loadingReports, setLoadingReports] = useState(false);
 
@@ -36,19 +37,44 @@ export default function App() {
     } catch (error) { Alert.alert("Error", "Network error."); }
   };
 
-  const handleLogin = async () => {
-    if (!email || !password) return Alert.alert("Error", "Enter email and password.");
+  // 1. Ask the server to send the email
+  const requestOtp = async () => {
+    if (!email) return Alert.alert("Error", "Please enter an email.");
+    setIsSubmitting(true);
     try {
-      const response = await fetch(`${SERVER_URL}/login`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
+      const response = await fetch(`${SERVER_URL}/send_otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
       });
       const result = await response.json();
       if (result.status === 'success') {
-        setUserId(result.user_id); // Locks the ID into memory!
-        setCurrentScreen('main'); 
-      } else Alert.alert("Access Denied", "Incorrect credentials.");
-    } catch (error) { Alert.alert("Error", "Network error."); }
+        setShowOtpField(true); // Reveal the OTP input box!
+        Alert.alert("Sent!", "Check your email for the 6-digit code.");
+      } else Alert.alert("Error", "Could not send email.");
+    } catch (e) {
+      Alert.alert("Error", "Network connection failed.");
+    } finally { setIsSubmitting(false); }
+  };
+
+  // 2. Send the code back to the server to verify
+  const verifyOtp = async () => {
+    if (!otp) return Alert.alert("Error", "Please enter the code.");
+    setIsSubmitting(true);
+    try {
+      const response = await fetch(`${SERVER_URL}/verify_otp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, otp })
+      });
+      const result = await response.json();
+      if (result.status === 'success') {
+        setUserId(result.user_id);
+        setCurrentScreen('main'); // Let them in!
+      } else Alert.alert("Access Denied", "Incorrect verification code.");
+    } catch (e) {
+      Alert.alert("Error", "Network connection failed.");
+    } finally { setIsSubmitting(false); }
   };
 
   const fetchMyReports = async () => {
@@ -139,11 +165,25 @@ export default function App() {
   if (currentScreen === 'login') {
     return (
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.authContainer}>
+        
         <Text style={styles.header}>Citizen Login</Text>
+        
         <TextInput style={styles.inputField} placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" />
-        <TextInput style={styles.inputField} placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry={true} />
-        <TouchableOpacity style={styles.authButton} onPress={handleLogin}><Text style={styles.buttonText}>Login</Text></TouchableOpacity>
-        <TouchableOpacity onPress={() => setCurrentScreen('register')}><Text style={styles.linkText}>Register here</Text></TouchableOpacity>
+        
+        {/* If showOtpField is true, show the code box and verify button. If false, show the 'Send Code' button. */}
+        {showOtpField ? (
+          <>
+            <TextInput style={styles.inputField} placeholder="6-Digit Code" value={otp} onChangeText={setOtp} keyboardType="number-pad" maxLength={6} />
+            <TouchableOpacity style={[styles.button, styles.submitButton]} onPress={verifyOtp}>
+              <Text style={styles.buttonText}>Verify & Login</Text>
+            </TouchableOpacity>
+          </>
+        ) : (
+          <TouchableOpacity style={[styles.button, styles.submitButton]} onPress={requestOtp}>
+            <Text style={styles.buttonText}>{isSubmitting ? "Sending..." : "Send Verification Code"}</Text>
+          </TouchableOpacity>
+        )}
+        
       </KeyboardAvoidingView>
     );
   }
